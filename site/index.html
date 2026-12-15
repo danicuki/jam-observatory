@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JAM Observatory</title>
+  <meta name="description" content="Teams, Gray Paper versions, conformance results and performance of the JAM implementations in the jam-fuzzing conformance tests.">
+  <link rel="stylesheet" href="css/style.css">
+  <script>
+    // Apply the stored theme before the first paint.
+    try {
+      const theme = localStorage.getItem("theme");
+      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    } catch (e) {}
+  </script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <header class="page-header">
+    <div class="wrap header-row">
+      <div>
+        <h1>JAM Observatory</h1>
+        <p class="subtitle">Teams, Gray Paper versions, conformance results and performance of the JAM implementations in the <a href="https://github.com/jam-conformance/jam-fuzzing">jam-fuzzing</a> conformance tests.</p>
+      </div>
+      <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Color theme">Theme: auto</button>
+    </div>
+    <div class="wrap">
+      <p id="data-stamp" class="stamp"></p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <p id="load-error" class="error" hidden></p>
+
+    <section aria-labelledby="kpi-title">
+      <h2 id="kpi-title" class="visually-hidden">Key figures</h2>
+      <div id="kpis" class="kpis"></div>
+    </section>
+
+    <section aria-labelledby="timeline-title">
+      <div class="section-head">
+        <h2 id="timeline-title">Teams over time</h2>
+        <p>Each bar is the period a team is in <code>scripts/targets.json</code>. The color is the Gray Paper version that the entry declares. <span id="declared-note"></span></p>
+      </div>
+      <div id="version-legend" class="legend" aria-label="Gray Paper versions"></div>
+      <figure class="card">
+        <figcaption>Team timeline</figcaption>
+        <div id="timeline" class="chart"></div>
+      </figure>
+      <figure class="card">
+        <figcaption>Teams in targets.json, by declared Gray Paper version</figcaption>
+        <div id="active-area" class="chart"></div>
+      </figure>
+    </section>
+
+    <section aria-labelledby="matrix-title">
+      <div class="section-head">
+        <h2 id="matrix-title">Version support</h2>
+        <p>The pass rate of each team on the published traces of each Gray Paper version. <span id="matrix-note"></span></p>
+      </div>
+      <div id="matrix-legend" class="legend" aria-label="Pass rate classes"></div>
+      <figure class="card">
+        <figcaption>Pass rate by team and Gray Paper version</figcaption>
+        <div id="matrix" class="chart"></div>
+      </figure>
+    </section>
+
+    <section aria-labelledby="conformance-title">
+      <div class="section-head">
+        <h2 id="conformance-title">Conformance results</h2>
+        <p>The result of each team on each published trace of one Gray Paper version.</p>
+      </div>
+      <div class="filters" role="group" aria-label="Gray Paper version">
+        <span class="filter-label">GP version</span>
+        <div id="gp-picker" class="segmented"></div>
+      </div>
+      <div class="grid-2">
+        <figure class="card">
+          <figcaption>Pass rate</figcaption>
+          <div id="pass-bars" class="chart"></div>
+        </figure>
+        <figure class="card">
+          <figcaption>Results by trace <span class="hint">(oldest trace left; click a cell to open the trace or the failure report)</span></figcaption>
+          <div id="status-legend" class="legend legend-small"></div>
+          <div id="trace-heatmap" class="chart"></div>
+        </figure>
+      </div>
+    </section>
+
+    <section aria-labelledby="bench-title">
+      <div class="section-head">
+        <h2 id="bench-title">Performance</h2>
+        <p>Block import times on the public test vector traces, on a dedicated benchmark host. The scale is logarithmic. Teams focus on conformance first: many targets are not optimized builds.</p>
+      </div>
+      <div class="filters">
+        <label class="filter-label" for="bench-gp">GP version</label>
+        <select id="bench-gp"></select>
+        <label class="filter-label" for="bench-workload">Workload</label>
+        <select id="bench-workload"></select>
+        <span id="bench-workload-help" class="hint"></span>
+      </div>
+      <figure class="card">
+        <figcaption>Import time per block (ms)</figcaption>
+        <div class="legend legend-small">
+          <span class="key"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" class="key-dot"/></svg>median (p50)</span>
+          <span class="key"><svg width="22" height="14" aria-hidden="true"><line x1="1" x2="21" y1="7" y2="7" class="key-range"/></svg>median to p99</span>
+          <span class="key"><svg width="10" height="14" aria-hidden="true"><line x1="5" x2="5" y1="1" y2="13" class="key-max"/></svg>max</span>
+        </div>
+        <div id="bench-chart" class="chart"></div>
+        <details class="table-view">
+          <summary>Show as a table</summary>
+          <div id="bench-table"></div>
+        </details>
+      </figure>
+    </section>
+
+    <section aria-labelledby="lang-title">
+      <div class="section-head">
+        <h2 id="lang-title">Languages</h2>
+        <p>Implementation languages of all teams, from the team list of the reports.</p>
+      </div>
+      <figure class="card narrow">
+        <figcaption>Teams by language</figcaption>
+        <div id="languages" class="chart"></div>
+      </figure>
+    </section>
+
+    <section aria-labelledby="teams-title">
+      <div class="section-head">
+        <h2 id="teams-title">All teams</h2>
+        <p>Click a column header to sort.</p>
+      </div>
+      <div class="filters">
+        <label class="filter-label" for="team-filter">Filter</label>
+        <input id="team-filter" type="search" placeholder="Team or language">
+      </div>
+      <div class="card table-card">
+        <table id="team-table" class="data-table"></table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap page-footer">
+    <p>The data comes from <a href="https://github.com/jam-conformance/jam-fuzzing">jam-conformance/jam-fuzzing</a>. These fuzzer results help the implementations to find conformance problems. <strong>They are not the official audit process.</strong> The fuzzer is not a reference implementation: the Gray Paper is the only authority.</p>
+  </footer>
+
+  <noscript><p class="wrap error">This page needs JavaScript to draw its charts.</p></noscript>
+</body>
+</html>

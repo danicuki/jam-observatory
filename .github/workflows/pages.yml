@@ -1,0 +1,66 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Every day, to pick up new results in jam-fuzzing.
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  # Lets jam-fuzzing ask for a rebuild after a push (see README.md).
+  repository_dispatch:
+    types: [jam-fuzzing-updated]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Full history, so that the extractor can replay targets.json and the reports. Without
+      # blobs: git downloads only the files of the last commit and the few old blobs the
+      # extractor reads.
+      - uses: actions/checkout@v4
+        with:
+          repository: jam-conformance/jam-fuzzing
+          path: jam-fuzzing
+          fetch-depth: 0
+          filter: blob:none
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check zstd
+        run: zstd --version
+
+      - name: Test the extractor
+        run: python -m unittest discover -s extractor
+
+      - name: Extract the data
+        run: python extractor/extract.py --repo jam-fuzzing --out site/data
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

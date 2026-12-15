@@ -1,0 +1,22 @@
+# Team metadata that the jam-fuzzing repository does not hold, or holds under old names.
+#
+# The extractor reads the language of a team from jam-fuzzing/reports/README.md. A value here
+# wins over it.
+
+# Names that are not teams: folders in the report history that hold other material.
+ignore = ["perf", "perf-process.sh"]
+
+# Old target names. The extractor merges them into the current name.
+[aliases]
+new_jamneration = "new-jamneration"
+jam-forge = "jamforge"
+polkajam_int = "polkajam-int"
+
+# Per team: language, variant_of (the team that runs this target too) and url.
+[team.polkajam-int]
+variant_of = "polkajam"
+language = "rust"
+
+[team.jamzilla-int]
+variant_of = "jamzilla"
+language = "go"
