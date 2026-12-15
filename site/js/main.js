@@ -161,10 +161,31 @@ function renderNotes() {
   $("declared-note").textContent = first
     ? `Entries declare a version since ${first}; before that date the version is not declared.`
     : "";
+  const notes = [];
+  const current = state.data.versions.find((v) => v.status === "current");
+  if (current) notes.push(`GP ${current.gp} is the version of the current campaign.`);
+  const accepted = state.data.versions.filter((v) => v.conformance).map((v) => `GP ${v.gp}`);
+  if (accepted.length) notes.push(`The conformance programme accepts ${listText(accepted)}.`);
   const noSummary = state.data.versions.filter((v) => v.reports && !v.teams_with_summary).map((v) => `GP ${v.gp}`);
-  $("matrix-note").textContent = noSummary.length
-    ? `${noSummary.join(", ")} ${noSummary.length > 1 ? "have" : "has"} failure reports but no summaries, so the pass rates are unknown there.`
-    : "";
+  if (noSummary.length) {
+    notes.push(`${listText(noSummary)} ${noSummary.length > 1 ? "have" : "has"} failure reports but no summaries, so the pass rates are unknown there.`);
+  }
+  $("matrix-note").textContent = notes.join(" ");
+}
+
+function listText(items) {
+  return items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : items.join("");
+}
+
+function versionTitle(v) {
+  const parts = [`GP ${v.gp}`];
+  if (v.status) parts.push(v.status === "current" ? "current campaign" : "archived");
+  if (v.conformance !== null && v.conformance !== undefined) {
+    parts.push(v.conformance ? "accepted for conformance" : "not accepted for conformance");
+  }
+  if (v.spec) parts.push(`${v.spec} spec`);
+  if (v.fuzzer) parts.push(`fuzzer ${v.fuzzer}`);
+  return parts.join(", ");
 }
 
 function renderVersionLegend(palette) {
@@ -356,7 +377,8 @@ function renderMatrix() {
         const bin = passBin(rate);
         cells.push({
           team: t.id, gp, fill: bin.color, ink: bin.ink, text: percent(rate),
-          title: `${t.id}, GP ${gp}\n${c.passed} of ${c.total} traces pass (${percent(rate)})`,
+          title: `${t.id}, GP ${gp}\n${c.passed} of ${c.total} traces pass (${percent(rate)})` +
+            (c.no_result ? `\n${c.no_result} trace${c.no_result === 1 ? "" : "s"} with no result` : ""),
         });
       } else if (c) {
         cells.push({
@@ -404,10 +426,10 @@ async function loadConformance(gp) {
 }
 
 function renderGpPicker() {
-  const versions = state.data.versions.filter((v) => v.reports).map((v) => v.gp);
+  const versions = state.data.versions.filter((v) => v.reports);
   const picker = $("gp-picker");
   picker.innerHTML = versions
-    .map((gp) => `<button type="button" data-gp="${escapeHtml(gp)}" aria-pressed="${gp === state.gp}">${escapeHtml(gp)}</button>`)
+    .map((v) => `<button type="button" data-gp="${escapeHtml(v.gp)}" title="${escapeHtml(versionTitle(v))}" aria-pressed="${v.gp === state.gp}">${escapeHtml(v.gp)}${v.status === "current" ? " ★" : ""}</button>`)
     .join("");
   picker.onclick = (event) => {
     const gp = event.target.closest("button")?.dataset.gp;
@@ -760,7 +782,7 @@ function renderTable(palette) {
           : `<span class="muted">not in targets.json</span>`;
       const target = t.target?.image ?? t.target?.repo ?? "";
       return `<tr>
-        <td><span class="team-name" title="${escapeHtml(target)}">${escapeHtml(t.id)}</span>${t.variant_of ? ` <span class="variant">(also ${escapeHtml(t.variant_of)})</span>` : ""}</td>
+        <td>${t.url ? `<a class="team-name" href="${escapeHtml(t.url)}" title="${escapeHtml(target)}">${escapeHtml(t.id)}</a>` : `<span class="team-name" title="${escapeHtml(target)}">${escapeHtml(t.id)}</span>`}${t.variant_of ? ` <span class="variant">(also ${escapeHtml(t.variant_of)})</span>` : ""}</td>
         <td>${t.language ? escapeHtml(t.language) : `<span class="muted">–</span>`}</td>
         <td>${status}</td>
         <td class="date">${escapeHtml(t.first_seen ?? "–")}</td>
@@ -833,7 +855,8 @@ async function main() {
     return;
   }
   state.today = parseDate(state.data.meta.generated_at.slice(0, 10));
-  state.gp = state.data.versions.filter((v) => v.reports).at(-1)?.gp ?? null;
+  const withReports = state.data.versions.filter((v) => v.reports);
+  state.gp = (withReports.find((v) => v.status === "current") ?? withReports.at(-1))?.gp ?? null;
 
   renderStamp();
   renderKpis();

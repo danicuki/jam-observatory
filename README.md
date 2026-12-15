@@ -13,7 +13,7 @@ The fuzzer results are not the official audit process.
 |---|---|
 | `extractor/extract.py` | Reads a jam-fuzzing clone and writes the JSON data of the page |
 | `extractor/test_extract.py` | Tests of the extractor, against a small repository made on the fly |
-| `teams.toml` | Team metadata that jam-fuzzing does not hold: old names, languages, variants |
+| `teams.toml` | Local team metadata: names that are not teams, and overrides of the jam-fuzzing registry |
 | `site/` | The page: plain HTML, CSS and JavaScript with [Observable Plot](https://observablehq.com/plot/), no build step |
 | `.github/workflows/pages.yml` | Builds the data and deploys `site/` to GitHub Pages |
 
@@ -23,11 +23,12 @@ All data comes from jam-fuzzing:
 
 | Page section | Source |
 |---|---|
-| Team timeline, declared GP versions | The git history of `scripts/targets.json`. A team appears with its first entry in the file. Entries have a `gp_version` since 2025-11-23; before, the version shows as "not declared". |
-| Version support, conformance results | `reports/<gp>/summaries/*.txt` and `reports/<gp>/reports/<team>/`, also inside the `reports/<gp>.tar.zst/` archives |
+| Team timeline, declared GP versions | The git history of `registry/targets.json` (`scripts/targets.json` before 2026-12-15). A team appears with its first entry in the file and leaves when its entry is deleted or gets `"removed": true`. Entries have a `gp_version` since 2025-11-23; before, the version shows as "not declared". |
+| Version support, conformance results | `reports/<gp>/summaries/*.txt` (🟢 pass, 🔴 and 💀 fail, ⚪ no result) and `reports/<gp>/reports/<team>/`, also inside the `reports/<gp>.tar.zst/` archives |
+| Version status (current, accepted for conformance, spec, fuzzer) | `registry/gp-versions.json` |
 | Performance | `benchmarks/<gp>/<team>/<workload>.json` |
-| Languages | The team list in `reports/README.md`, plus `teams.toml` |
-| Report activity | The git history of `reports/` and `benchmarks/` (and their old names `fuzz-reports/` and `fuzz-perf/`). Moves, compressions and restores of folders do not count. |
+| Languages, old names, variants, homepages | The current `registry/targets.json`, plus `teams.toml` |
+| Report activity | The git history of the reports, summaries and lane results in `reports/` and of `benchmarks/` (and their old names `fuzz-reports/` and `fuzz-perf/`). Moves, compressions and restores of folders do not count. |
 
 The extractor writes `site/data/observatory.json` and one `site/data/conformance/<gp>.json` per
 GP version. Git ignores `site/data/`: CI makes it again for each deployment.
@@ -67,6 +68,9 @@ gh api repos/<owner>/jam-observatory/dispatches -f event_type=jam-fuzzing-update
 
 ## Team metadata
 
-When a target is renamed in `targets.json`, add the old name under `[aliases]` in `teams.toml`,
-so that the history stays on one row. Add the language of a team that `reports/README.md` does
-not list under `[team.<name>]`.
+The target registry of jam-fuzzing, `registry/targets.json`, gives the language, the old names
+(`formerly`), the variants (`variant_of`) and the homepage of each target. Removed targets keep
+their entry there with `"removed": true`. Fix the metadata there.
+
+`teams.toml` is for local changes only. A value there wins over the registry. Its `ignore` list
+holds folder names in the report history that are not teams.

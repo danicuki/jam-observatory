@@ -174,16 +174,57 @@ class ExtractTest(unittest.TestCase):
         repo.commit("2026-03-01", "archive 0.9.0")
 
         repo.write("benchmarks/0.10.0/summary/safrole.md", "# not a team")
+        # targets.json moves to registry/ and gets the team metadata. beta comes back as a
+        # removed entry: it stays removed. teams.toml wins over the registry.
+        repo.remove("scripts/targets.json")
         repo.write(
-            "reports/README.md",
-            "## Teams\n\n* alpha (rust)\n* beta (ts)   (v0)\n* gamma (c++)\n",
+            "registry/targets.json",
+            json.dumps(
+                {
+                    "alpha": {
+                        "image": "a",
+                        "gp_version": "0.10.0",
+                        "language": "rust",
+                        "homepage": "https://alpha.example.org",
+                    },
+                    "beta": {
+                        "gp_version": "0.9.0",
+                        "removed": True,
+                        "language": "ts",
+                        "formerly": ["old_beta"],
+                    },
+                    "gamma": {
+                        "image": "g",
+                        "gp_version": "0.10.0",
+                        "language": "go",
+                        "variant_of": "alpha",
+                        "color": "red",
+                    },
+                }
+            ),
         )
-        repo.commit("2026-03-02", "readme")
+        repo.write(
+            "registry/gp-versions.json",
+            json.dumps(
+                {
+                    "0.10.0": {"status": "current", "spec": "fuzz", "conformance": True,
+                               "fuzzer": "fuzzer-gp-0.10.0", "jam_types_py": None},
+                    "0.9.0": {"status": "archived", "spec": "tiny", "conformance": False,
+                              "fuzzer": None, "jam_types_py": None},
+                    "latest": {"status": "current"},
+                }
+            ),
+        )
+        # A summary with the newer markers: 💀 is a fail, ⚪ is no result.
+        repo.write(
+            "reports/0.10.0/summaries/gamma.txt",
+            f"Summary of results for gamma\n{'=' * 50}\n🟢 {T1}\n💀 {T2}\n⚪ {T3}\n",
+        )
+        repo.commit("2026-03-02", "registry")
 
         teams_toml = cls.tmp / "teams.toml"
         teams_toml.write_text(
-            'ignore = ["perf"]\n\n[aliases]\nold_beta = "beta"\n\n'
-            '[team.gamma]\nlanguage = "zig"\nvariant_of = "alpha"\n',
+            'ignore = ["perf"]\n\n[team.gamma]\nlanguage = "zig"\n',
             encoding="utf-8",
         )
         cls.out = cls.tmp / "out"
@@ -225,16 +266,24 @@ class ExtractTest(unittest.TestCase):
         self.assertEqual(beta["removed"], "2026-01-05")
         self.assertEqual(beta["target"], {"kind": "binary", "repo": "x/beta"})
 
-    def test_languages_from_readme_and_overrides(self) -> None:
+    def test_team_metadata_precedence(self) -> None:
         self.assertEqual(self.teams["alpha"]["language"], "Rust")
+        self.assertEqual(self.teams["alpha"]["url"], "https://alpha.example.org")
+        # A removed entry still gives the metadata.
         self.assertEqual(self.teams["beta"]["language"], "TypeScript")
+        # teams.toml over registry; the other registry fields stay.
         self.assertEqual(self.teams["gamma"]["language"], "Zig")
         self.assertEqual(self.teams["gamma"]["variant_of"], "alpha")
+        self.assertIsNone(self.teams["beta"]["url"])
 
     def test_conformance_from_folder(self) -> None:
         self.assertEqual(
             self.teams["alpha"]["conformance"]["0.10.0"],
-            {"summary": True, "passed": 2, "failed": 1, "total": 3},
+            {"summary": True, "passed": 2, "failed": 1, "total": 3, "no_result": 0},
+        )
+        self.assertEqual(
+            self.teams["gamma"]["conformance"]["0.10.0"],
+            {"summary": True, "passed": 1, "failed": 1, "total": 2, "no_result": 1},
         )
         results = json.loads((self.out / "conformance" / "0.10.0.json").read_text())
         self.assertEqual([t["id"] for t in results["traces"]], [T1, T2, T3])
@@ -247,12 +296,12 @@ class ExtractTest(unittest.TestCase):
     def test_conformance_from_archive(self) -> None:
         self.assertEqual(
             self.teams["alpha"]["conformance"]["0.9.0"],
-            {"summary": True, "passed": 0, "failed": 1, "total": 1},
+            {"summary": True, "passed": 0, "failed": 1, "total": 1, "no_result": 0},
         )
         # beta has failure reports but no summary: the pass count is unknown.
         self.assertEqual(
             self.teams["beta"]["conformance"]["0.9.0"],
-            {"summary": False, "passed": None, "failed": 1, "total": None},
+            {"summary": False, "passed": None, "failed": 1, "total": None, "no_result": None},
         )
         results = json.loads((self.out / "conformance" / "0.9.0.json").read_text())
         self.assertTrue(results["archived"])
@@ -265,6 +314,12 @@ class ExtractTest(unittest.TestCase):
         self.assertEqual(versions["0.10.0"]["teams_declaring"], ["alpha", "gamma"])
         self.assertEqual(versions["0.10.0"]["benchmarks"], ["safrole"])
         self.assertEqual(versions["0.9.0"]["teams_declaring"], ["alpha", "beta"])
+        # From registry/gp-versions.json; the invalid key "latest" is ignored.
+        self.assertEqual(versions["0.10.0"]["status"], "current")
+        self.assertEqual(versions["0.10.0"]["conformance"], True)
+        self.assertEqual(versions["0.10.0"]["spec"], "fuzz")
+        self.assertEqual(versions["0.10.0"]["fuzzer"], "fuzzer-gp-0.10.0")
+        self.assertEqual(versions["0.9.0"]["status"], "archived")
 
     def test_benchmarks(self) -> None:
         self.assertEqual(len(self.data["benchmarks"]), 1)
@@ -277,7 +332,7 @@ class ExtractTest(unittest.TestCase):
     def test_activity_skips_moves_and_archives(self) -> None:
         self.assertEqual(self.teams["alpha"]["activity"], {"2025-08": 1, "2026-01": 1})
         self.assertEqual(self.teams["alpha"]["last_activity"], "2026-01-05")
-        self.assertEqual(self.teams["gamma"]["activity"], {"2026-01": 1})
+        self.assertEqual(self.teams["gamma"]["activity"], {"2026-01": 1, "2026-03": 1})
 
     def test_meta(self) -> None:
         meta = self.data["meta"]
@@ -287,19 +342,42 @@ class ExtractTest(unittest.TestCase):
 
 
 class UnitTest(unittest.TestCase):
+    def test_with_registry(self) -> None:
+        config = extract.TeamConfig(
+            aliases={"old": "manual"}, teams={"a": {"language": "zig"}}
+        ).with_registry(
+            {
+                "a": {"language": "rust", "homepage": "https://a.example.org"},
+                "b": {"language": "go", "formerly": ["old", "older"]},
+            }
+        )
+        self.assertEqual(config.canonical("old"), "manual")  # teams.toml wins
+        self.assertEqual(config.canonical("older"), "b")
+        self.assertEqual(config.teams["a"], {"language": "zig", "url": "https://a.example.org"})
+        self.assertEqual(config.teams["b"], {"language": "go"})
+
+    def test_language_name(self) -> None:
+        self.assertEqual(extract.language_name("ts"), "TypeScript")
+        self.assertEqual(extract.language_name("lisp"), "Lisp")
+        self.assertEqual(extract.language_name("haskell"), "Haskell")
+        self.assertEqual(extract.language_name("OCaml"), "OCaml")
+
     def test_trace_date(self) -> None:
         self.assertEqual(extract.trace_date("1796655877_4021"), "2026-12-07")
         self.assertEqual(extract.trace_date("1754982630"), "2025-08-12")
         self.assertIsNone(extract.trace_date("traces.md"))
 
     def test_parse_summary_skips_other_lines(self) -> None:
-        text = "Summary of results for x\n=====\n🟢 1\n🔴 2\n\nnoise\n"
-        self.assertEqual(extract.parse_summary(text), {"1": True, "2": False})
+        text = "Summary of results for x\n=====\n🟢 1\n🔴 2\n💀 3\n⚪ 4\n\nnoise\n"
+        self.assertEqual(
+            extract.parse_summary(text), {"1": True, "2": False, "3": False, "4": None}
+        )
 
     def test_path_team(self) -> None:
         self.assertEqual(extract.path_team("reports/0.8.1/reports/jam-lean/1/report.bin"), "jam-lean")
         self.assertEqual(extract.path_team("fuzz-reports/0.7.0/summaries/jamzig.txt"), "jamzig")
         self.assertEqual(extract.path_team("fuzz-perf/0.7.2/boka/safrole.json"), "boka")
+        self.assertEqual(extract.path_team("reports/0.8.1/lanes/jamzig.txt"), "jamzig")
         self.assertEqual(extract.path_team("fuzz-reports/boka/x/report.json"), "boka")
         self.assertIsNone(extract.path_team("reports/0.8.1/summaries/summary-table.md"))
         self.assertIsNone(extract.path_team("reports/0.7.2.tar.zst/000"))
