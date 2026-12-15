@@ -5,6 +5,8 @@ A static page that summarizes the data of
 part in the conformance tests and since when, which Gray Paper (GP) versions they declare, their
 pass rates on the published traces, their block import times and their languages.
 
+The page: <https://mildentropy.github.io/jam-observatory/>
+
 The fuzzer results are not the official audit process.
 
 ## Layout
