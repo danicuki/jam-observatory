@@ -7,6 +7,13 @@ on:
     # Every day, to pick up new results in jam-fuzzing.
     - cron: "17 5 * * *"
   workflow_dispatch:
+    inputs:
+      jam_fuzzing_ref:
+        description: >-
+          jam-fuzzing commit to build from: a full 40-character SHA, a branch, a tag or
+          refs/pull/<n>/head. Empty means the default branch.
+        required: false
+        default: ""
   # Lets jam-fuzzing ask for a rebuild after a push (see README.md).
   repository_dispatch:
     types: [jam-fuzzing-updated]
@@ -28,10 +35,12 @@ jobs:
 
       # Full history, so that the extractor can replay targets.json and the reports. Without
       # blobs: git downloads only the files of the last commit and the few old blobs the
-      # extractor reads.
+      # extractor reads. A manual run can pick another commit, such as the head of a pull request;
+      # the other triggers leave the input empty and build from the default branch.
       - uses: actions/checkout@v4
         with:
           repository: jam-conformance/jam-fuzzing
+          ref: ${{ inputs.jam_fuzzing_ref }}
           path: jam-fuzzing
           fetch-depth: 0
           filter: blob:none

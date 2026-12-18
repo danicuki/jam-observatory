@@ -60,6 +60,16 @@ python3 -m unittest discover -s extractor
 2. The workflow runs on each push to `main`, every day at 05:17 UTC, and on demand from the
    **Actions** tab.
 
+By default the data comes from the default branch of jam-fuzzing. A manual run can build from
+another commit, for example the head of a pull request that is not merged yet: give its full
+40-character SHA (or a branch, a tag, or `refs/pull/<n>/head`) as `jam_fuzzing_ref`:
+
+```sh
+gh workflow run pages.yml -f jam_fuzzing_ref=<sha>
+```
+
+The next push or daily run builds from the default branch again.
+
 To rebuild the page right after a push to jam-fuzzing, a workflow in jam-fuzzing can send a
 `repository_dispatch` event of type `jam-fuzzing-updated` to this repository. It needs a token
 with access to this repository:
