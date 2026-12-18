@@ -38,6 +38,12 @@ REPORT_ROOTS = ("reports", "fuzz-reports")
 BENCHMARK_ROOT = "benchmarks"
 # The benchmarks folder was called fuzz-perf before.
 BENCHMARK_ROOTS = (BENCHMARK_ROOT, "fuzz-perf")
+# The record of the benchmark host of one GP version, written by scripts/bench-env.sh.
+BENCH_ENV_FILE = "bench-env.md"
+# Its sections with "- Label: value" lines: the summary of the script and the run conditions
+# that the person who ran the benchmarks fills in by hand.
+BENCH_ENV_SECTIONS = ("Summary", "Run conditions")
+BENCH_ENV_LINE_RE = re.compile(r"^- ([^:]+):(.*)$")
 DEFAULT_SOURCE_URL = "https://github.com/jam-conformance/jam-fuzzing"
 
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
@@ -471,6 +477,45 @@ def scan_benchmarks(repo: Path, config: TeamConfig) -> list[dict]:
     return records
 
 
+def parse_bench_env(text: str) -> list[dict]:
+    """The "- Label: value" lines of the summary and run condition sections of bench-env.md.
+
+    Lines in code blocks and lines without a value (a run condition nobody filled in) are
+    skipped.
+    """
+    facts: list[dict] = []
+    section = ""
+    in_code = False
+    for line in text.splitlines():
+        if line.startswith("```"):
+            in_code = not in_code
+        elif in_code:
+            continue
+        elif line.startswith("## "):
+            section = line[3:].strip()
+        elif section.startswith(BENCH_ENV_SECTIONS) and (match := BENCH_ENV_LINE_RE.match(line.strip())):
+            label, value = match.group(1).strip(), match.group(2).strip()
+            if value:
+                facts.append({"label": label, "value": value})
+    return facts
+
+
+def scan_bench_envs(repo: Path) -> dict[str, dict]:
+    """Per GP version, the record of its benchmark host: the path of the file and its facts."""
+    root = repo / BENCHMARK_ROOT
+    envs: dict[str, dict] = {}
+    if not root.is_dir():
+        return envs
+    for gp_dir in sorted(root.iterdir()):
+        file = gp_dir / BENCH_ENV_FILE
+        if VERSION_RE.match(gp_dir.name) and file.is_file():
+            envs[gp_dir.name] = {
+                "path": file.relative_to(repo).as_posix(),
+                "facts": parse_bench_env(file.read_text(encoding="utf-8")),
+            }
+    return envs
+
+
 # ---------------------------------------------------------------------------------------------
 # Activity, from the history of the report and benchmark folders
 
@@ -638,6 +683,7 @@ def extract(repo: Path, out: Path, config: TeamConfig, source_url: str) -> dict:
     versions = scan_versions(repo, config)
     log("reading benchmarks")
     benchmarks = scan_benchmarks(repo, config)
+    bench_envs = scan_bench_envs(repo)
     log("reading the history of reports and benchmarks")
     activity = scan_activity(git, config)
 
@@ -706,6 +752,7 @@ def extract(repo: Path, out: Path, config: TeamConfig, source_url: str) -> dict:
                     t for t, segs in segments.items() if any(s["gp"] == gp for s in segs)
                 ),
                 "benchmarks": sorted({r["workload"] for r in benchmarks if r["gp"] == gp}),
+                "bench_env": bench_envs.get(gp),
                 "status": gp_versions.get(gp, {}).get("status"),
                 "spec": gp_versions.get(gp, {}).get("spec"),
                 "conformance": gp_versions.get(gp, {}).get("conformance"),

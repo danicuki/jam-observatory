@@ -1,12 +1,18 @@
 import * as Plot from "https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6/+esm";
 
 const DAY = 86400000;
+// The trace categories of jam-test-vectors, in the order of its traces README.
 const WORKLOADS = {
   fallback: "No work reports, no Safrole.",
   safrole: "No work reports, Safrole enabled.",
-  storage: "At most 5 storage work items per report, no Safrole.",
+  storage: "At most 6 storage work items per report, no Safrole.",
   storage_light: "At most 1 storage work item per report, no Safrole.",
+  preimages: "At most 6 preimage work items per report, no Safrole.",
+  preimages_light: "At most 1 preimage work item per report, no Safrole.",
+  fuzzy: "Fuzzy service with a random profile, at most 6 work items per report, no Safrole.",
+  fuzzy_light: "Fuzzy service with an empty profile, at most 1 work item per report, no Safrole.",
 };
+const WORKLOAD_ORDER = Object.keys(WORKLOADS);
 const PASS_BINS = [
   { min: 1, label: "100%" },
   { min: 0.95, label: "95% to 99%" },
@@ -600,17 +606,39 @@ function setupBenchFilters() {
   fillWorkloads();
 }
 
+function workloadRank(workload) {
+  const i = WORKLOAD_ORDER.indexOf(workload);
+  return i < 0 ? WORKLOAD_ORDER.length : i;
+}
+
 function fillWorkloads() {
-  const workloads = [...new Set(state.data.benchmarks.filter((r) => r.gp === state.benchGp).map((r) => r.workload))].sort();
+  const workloads = [...new Set(state.data.benchmarks.filter((r) => r.gp === state.benchGp).map((r) => r.workload))].sort(
+    (a, b) => workloadRank(a) - workloadRank(b) || a.localeCompare(b),
+  );
   if (!workloads.includes(state.benchWorkload)) state.benchWorkload = workloads.includes("safrole") ? "safrole" : workloads[0] ?? null;
   const select = $("bench-workload");
   select.innerHTML = workloads.map((w) => `<option value="${escapeHtml(w)}">${escapeHtml(w)}</option>`).join("");
   select.value = state.benchWorkload ?? "";
 }
 
+function renderBenchEnv() {
+  const { meta, versions } = state.data;
+  const env = versions.find((v) => v.gp === state.benchGp)?.bench_env;
+  if (!env) {
+    $("bench-env").textContent = "This GP version has no record of its benchmark host.";
+    return;
+  }
+  const facts = env.facts.map((f) => `${escapeHtml(f.label)}: ${escapeHtml(f.value)}`).join(" · ");
+  const href = `${meta.source_url}/blob/${meta.source_commit}/${env.path}`;
+  $("bench-env").innerHTML =
+    `${facts ? `Benchmark host: ${facts}. ` : ""}` +
+    `<a href="${escapeHtml(href)}">${facts ? "Full record" : "Record of the benchmark host"}</a>.`;
+}
+
 function renderBenchmarks() {
   const el = $("bench-chart");
   $("bench-workload-help").textContent = WORKLOADS[state.benchWorkload] ?? "";
+  renderBenchEnv();
   const rows = state.data.benchmarks
     .filter((r) => r.gp === state.benchGp && r.workload === state.benchWorkload && r.stats.import_p50 != null)
     .map((r) => ({ ...r, ...r.stats }))

@@ -28,7 +28,7 @@ All data comes from jam-fuzzing:
 | Team timeline, declared GP versions | The git history of `registry/targets.json` (`scripts/targets.json` before 2026-12-15). A team appears with its first entry in the file and leaves when its entry is deleted or gets `"removed": true`. Entries have a `gp_version` since 2025-11-23; before, the version shows as "not declared". |
 | Version support, conformance results | `reports/<gp>/summaries/*.txt` (🟢 pass, 🔴 and 💀 fail, ⚪ no result) and `reports/<gp>/reports/<team>/`, also inside the `reports/<gp>.tar.zst/` archives |
 | Version status (current, accepted for conformance, spec, fuzzer) | `registry/gp-versions.json` |
-| Performance | `benchmarks/<gp>/<team>/<workload>.json` |
+| Performance | `benchmarks/<gp>/<team>/<workload>.json`; the benchmark host from the "Summary" and "Run conditions" lists of `benchmarks/<gp>/bench-env.md`, when the version has one (from 0.8.1) |
 | Languages, old names, variants, homepages | The current `registry/targets.json`, plus `teams.toml` |
 | Report activity | The git history of the reports, summaries and lane results in `reports/` and of `benchmarks/` (and their old names `fuzz-reports/` and `fuzz-perf/`). Moves, compressions and restores of folders do not count. |
 

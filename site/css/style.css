@@ -197,6 +197,7 @@ figcaption { font-weight: 600; font-size: 14px; margin-bottom: 8px; }
 /* Filters */
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; }
 .filter-label { font-size: 13px; color: var(--text-secondary); }
+.bench-env { margin: -4px 0 12px; max-width: 880px; }
 select, input[type="search"] {
   font: inherit; font-size: 14px; padding: 5px 8px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);

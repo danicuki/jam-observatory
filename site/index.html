@@ -90,7 +90,7 @@
     <section aria-labelledby="bench-title">
       <div class="section-head">
         <h2 id="bench-title">Performance</h2>
-        <p>Block import times on the public test vector traces, on a dedicated benchmark host. The scale is logarithmic. Teams focus on conformance first: many targets are not optimized builds.</p>
+        <p>Block import times on the public test vector traces. The scale is logarithmic. The host and the measuring tool can change from one GP version to the next: compare the teams within one version only. Teams focus on conformance first: many targets are not optimized builds.</p>
       </div>
       <div class="filters">
         <label class="filter-label" for="bench-gp">GP version</label>
@@ -99,6 +99,7 @@
         <select id="bench-workload"></select>
         <span id="bench-workload-help" class="hint"></span>
       </div>
+      <p id="bench-env" class="hint bench-env"></p>
       <figure class="card">
         <figcaption>Import time per block (ms)</figcaption>
         <div class="legend legend-small">

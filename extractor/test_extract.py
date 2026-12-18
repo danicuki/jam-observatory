@@ -174,6 +174,10 @@ class ExtractTest(unittest.TestCase):
         repo.commit("2026-03-01", "archive 0.9.0")
 
         repo.write("benchmarks/0.10.0/summary/safrole.md", "# not a team")
+        repo.write(
+            "benchmarks/0.10.0/bench-env.md",
+            "# Benchmark environment\n\n## Summary\n\n- CPU: Test CPU\n- Memory: 15.5 GiB\n",
+        )
         # targets.json moves to registry/ and gets the team metadata. beta comes back as a
         # removed entry: it stays removed. teams.toml wins over the registry.
         repo.remove("scripts/targets.json")
@@ -313,6 +317,17 @@ class ExtractTest(unittest.TestCase):
         self.assertEqual(versions["0.10.0"]["traces"], 3)
         self.assertEqual(versions["0.10.0"]["teams_declaring"], ["alpha", "gamma"])
         self.assertEqual(versions["0.10.0"]["benchmarks"], ["safrole"])
+        self.assertEqual(
+            versions["0.10.0"]["bench_env"],
+            {
+                "path": "benchmarks/0.10.0/bench-env.md",
+                "facts": [
+                    {"label": "CPU", "value": "Test CPU"},
+                    {"label": "Memory", "value": "15.5 GiB"},
+                ],
+            },
+        )
+        self.assertIsNone(versions["0.9.0"]["bench_env"])
         self.assertEqual(versions["0.9.0"]["teams_declaring"], ["alpha", "beta"])
         # From registry/gp-versions.json; the invalid key "latest" is ignored.
         self.assertEqual(versions["0.10.0"]["status"], "current")
@@ -382,6 +397,41 @@ class UnitTest(unittest.TestCase):
         self.assertIsNone(extract.path_team("reports/0.8.1/summaries/summary-table.md"))
         self.assertIsNone(extract.path_team("reports/0.7.2.tar.zst/000"))
         self.assertIsNone(extract.path_team("reports/README.md"))
+        self.assertIsNone(extract.path_team("benchmarks/0.8.1/bench-env.md"))
+
+    def test_parse_bench_env(self) -> None:
+        text = "\n".join(
+            [
+                "# Benchmark environment",
+                "",
+                "## Summary",
+                "",
+                "- CPU: AMD Ryzen 5 PRO 3600 6-Core Processor",
+                "- OS: Debian GNU/Linux 13 (trixie)",
+                "",
+                "## Memory and storage",
+                "",
+                "- Disk: not a fact of the summary",
+                "```",
+                "$ free -h",
+                "- Mem: 15Gi",
+                "```",
+                "",
+                "## Run conditions (fill in by hand)",
+                "- Date of the run: 2026-12-18",
+                "- CPUs of jam-replay (taskset -c):",
+                "- Other work on the machine during the run: none",
+            ]
+        )
+        self.assertEqual(
+            extract.parse_bench_env(text),
+            [
+                {"label": "CPU", "value": "AMD Ryzen 5 PRO 3600 6-Core Processor"},
+                {"label": "OS", "value": "Debian GNU/Linux 13 (trixie)"},
+                {"label": "Date of the run", "value": "2026-12-18"},
+                {"label": "Other work on the machine during the run", "value": "none"},
+            ],
+        )
 
     def test_commit_changes(self) -> None:
         changes = [
