@@ -688,6 +688,7 @@ function scoreRows() {
       import_p50: mean("import_p50"),
       import_p90: mean("import_p90"),
       import_p99: mean("import_p99"),
+      import_max: mean("import_max"),
       imported: reports.reduce((sum, r) => sum + (r.stats.imported ?? 0), 0),
       steps: reports.reduce((sum, r) => sum + (r.stats.steps ?? 0), 0),
     });
@@ -712,33 +713,19 @@ function selectWorkload(workload) {
 
 function renderScoreChart(el) {
   const { rows, partial, workloads } = scoreRows();
-  $("bench-caption").textContent = "Weighted score: import time per block over all workloads (ms)";
+  $("bench-caption").textContent = "Import time per block over all workloads (ms), ranked by weighted score";
   $("bench-legend").innerHTML =
-    `<span>Per workload 35% p50 + 25% p90 + 20% mean + 10% p99 + 10% standard deviation, then the geometric mean over the ${workloads.length} workloads. Lower is better.</span>` +
+    POINT_LEGEND +
+    `<span>Points are geometric means over the ${workloads.length} workloads. Rank: per workload 35% p50 + 25% p90 + 20% mean + 10% p99 + 10% standard deviation, then the geometric mean over the workloads. Lower is better.</span>` +
     (partial.length ? `<span>Not ranked, no report for every workload: ${escapeHtml(partial.join(", "))}.</span>` : "");
   if (!rows.length) {
     render(el, emptyNote("No team has a report for every workload."));
     $("bench-table").replaceChildren();
     return;
   }
-  const label = (r) => `${ms(r.score)} · ${r.rank === 1 ? "fastest" : `${times(r.relative)}× the fastest`}`;
   const title = (r) =>
-    `${r.rank}. ${r.team}${r.app_version ? ` ${r.app_version}` : ""}\nscore ${ms(r.score)}${r.rank === 1 ? "" : ` (${times(r.relative)}× the fastest)`}\np50 ${ms(r.import_p50)} · p90 ${ms(r.import_p90)} · p99 ${ms(r.import_p99)} (geometric means)\n${r.imported} of ${r.steps} blocks imported`;
-  const low = rows[0].score / 1.6;
-  const high = rows.at(-1).score;
-  const chart = Plot.plot({
-    width: width(el),
-    height: rows.length * 26 + 50,
-    marginLeft: 130,
-    marginRight: 170,
-    style: plotStyle(),
-    x: { type: "log", domain: [low, high], grid: true, tickFormat: (d) => `${+d.toPrecision(2)}`, label: "weighted score (ms) →", labelAnchor: "right" },
-    y: { domain: rows.map((r) => r.team), label: null, tickSize: 0 },
-    marks: [
-      Plot.barX(rows, { y: "team", x1: () => low, x2: "score", fill: css("--series-1"), insetTop: 4, insetBottom: 4, title, tip: true }),
-      Plot.text(rows, { y: "team", x: "score", text: label, dx: 6, textAnchor: "start", fill: css("--text-secondary") }),
-    ],
-  });
+    `${r.rank}. ${r.team}${r.app_version ? ` ${r.app_version}` : ""}\nscore ${ms(r.score)}${r.rank === 1 ? "" : ` (${times(r.relative)}× the fastest)`}\np50 ${ms(r.import_p50)} · p90 ${ms(r.import_p90)} · p99 ${ms(r.import_p99)} · max ${ms(r.import_max)} (geometric means)\n${r.imported} of ${r.steps} blocks imported`;
+  const chart = pointChart(el, rows, title, "import time per block (ms) →");
   render(el, chart);
   $("bench-table").innerHTML = `<table class="data-table"><thead><tr><th class="num">#</th><th>Team</th><th>Version</th><th class="num">Score</th><th class="num">× fastest</th><th class="num">p50</th><th class="num">p90</th><th class="num">p99</th><th class="num">Imported</th></tr></thead><tbody>${rows
     .map(
@@ -805,6 +792,28 @@ const POINT_LEGEND = `
   <span class="key"><svg width="22" height="14" aria-hidden="true"><line x1="1" x2="21" y1="7" y2="7" class="key-range"/></svg>median to p99</span>
   <span class="key"><svg width="10" height="14" aria-hidden="true"><line x1="5" x2="5" y1="1" y2="13" class="key-max"/></svg>max</span>`;
 
+/** Median dot, median-to-p99 line and max tick per team, in the order of `rows`. */
+function pointChart(el, rows, title, label) {
+  const series = css("--series-1");
+  return Plot.plot({
+    width: width(el),
+    height: rows.length * 24 + 50,
+    marginLeft: 130,
+    marginRight: 20,
+    style: plotStyle(),
+    x: { type: "log", grid: true, label, labelAnchor: "right" },
+    y: { domain: rows.map((r) => r.team), label: null, tickSize: 0 },
+    marks: [
+      Plot.ruleY(rows, { y: "team", x1: "import_p50", x2: "import_p99", stroke: series, strokeWidth: 2, strokeLinecap: "round" }),
+      Plot.tickX(rows, { x: "import_max", y: "team", stroke: css("--text-secondary"), strokeWidth: 1.5, inset: 5 }),
+      Plot.dot(rows, {
+        x: "import_p50", y: "team", r: 4.5, fill: series, stroke: css("--surface-1"), strokeWidth: 2,
+        title, tip: true,
+      }),
+    ],
+  });
+}
+
 function renderBenchmarks() {
   const el = $("bench-chart");
   $("bench-workload-help").textContent = WORKLOADS[state.benchWorkload] ?? "";
@@ -827,24 +836,7 @@ function renderBenchmarks() {
   }
   const title = (r) =>
     `${r.team}${r.app_version ? ` ${r.app_version}` : ""}\nmedian ${ms(r.import_p50)} · mean ${ms(r.import_mean)}\np99 ${ms(r.import_p99)}\nmin ${ms(r.import_min)} · max ${ms(r.import_max)}\n${r.imported ?? "?"} of ${r.steps ?? "?"} blocks imported`;
-  const series = css("--series-1");
-  const chart = Plot.plot({
-    width: width(el),
-    height: rows.length * 24 + 50,
-    marginLeft: 130,
-    marginRight: 20,
-    style: plotStyle(),
-    x: { type: "log", grid: true, label: "import time per block (ms) →", labelAnchor: "right" },
-    y: { domain: rows.map((r) => r.team), label: null, tickSize: 0 },
-    marks: [
-      Plot.ruleY(rows, { y: "team", x1: "import_p50", x2: "import_p99", stroke: series, strokeWidth: 2, strokeLinecap: "round" }),
-      Plot.tickX(rows, { x: "import_max", y: "team", stroke: css("--text-secondary"), strokeWidth: 1.5, inset: 5 }),
-      Plot.dot(rows, {
-        x: "import_p50", y: "team", r: 4.5, fill: series, stroke: css("--surface-1"), strokeWidth: 2,
-        title, tip: true,
-      }),
-    ],
-  });
+  const chart = pointChart(el, rows, title, "import time per block (ms) →");
   render(el, chart);
   $("bench-table").innerHTML = `<table class="data-table"><thead><tr><th>Team</th><th>Version</th><th class="num">Median</th><th class="num">Mean</th><th class="num">p99</th><th class="num">Max</th><th class="num">Imported</th></tr></thead><tbody>${rows
     .map(
