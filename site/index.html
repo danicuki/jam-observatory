@@ -101,8 +101,8 @@
       </div>
       <p id="bench-env" class="hint bench-env"></p>
       <figure class="card">
-        <figcaption>Import time per block (ms)</figcaption>
-        <div class="legend legend-small">
+        <figcaption id="bench-caption">Import time per block (ms)</figcaption>
+        <div id="bench-legend" class="legend legend-small">
           <span class="key"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" class="key-dot"/></svg>median (p50)</span>
           <span class="key"><svg width="22" height="14" aria-hidden="true"><line x1="1" x2="21" y1="7" y2="7" class="key-range"/></svg>median to p99</span>
           <span class="key"><svg width="10" height="14" aria-hidden="true"><line x1="5" x2="5" y1="1" y2="13" class="key-max"/></svg>max</span>
@@ -112,6 +112,11 @@
           <summary>Show as a table</summary>
           <div id="bench-table"></div>
         </details>
+      </figure>
+      <figure class="card">
+        <figcaption>Median (p50) import time per block by workload, ms <span class="hint">(the color compares each cell with the fastest team on that workload; click a workload to select it)</span></figcaption>
+        <div id="bench-heat-legend" class="legend legend-small"></div>
+        <div id="bench-heat" class="heat-scroll"></div>
       </figure>
     </section>
 

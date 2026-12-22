@@ -13,6 +13,22 @@ const WORKLOADS = {
   fuzzy_light: "Fuzzy service with an empty profile, at most 1 work item per report, no Safrole.",
 };
 const WORKLOAD_ORDER = Object.keys(WORKLOADS);
+// The workload menu entry that ranks the teams over all workloads.
+const SCORE = "weighted score";
+const SCORE_WEIGHTS = [
+  ["import_p50", 0.35],
+  ["import_p90", 0.25],
+  ["import_mean", 0.2],
+  ["import_p99", 0.1],
+  ["import_std_dev", 0.1],
+];
+// Heatmap classes: a cell's median over the fastest median of its workload.
+const HEAT_BINS = [
+  { max: 1.5, label: "up to 1.5× the fastest" },
+  { max: 3, label: "up to 3×" },
+  { max: 10, label: "up to 10×" },
+  { max: Infinity, label: "over 10×" },
+];
 const PASS_BINS = [
   { min: 1, label: "100%" },
   { min: 0.95, label: "95% to 99%" },
@@ -615,10 +631,159 @@ function fillWorkloads() {
   const workloads = [...new Set(state.data.benchmarks.filter((r) => r.gp === state.benchGp).map((r) => r.workload))].sort(
     (a, b) => workloadRank(a) - workloadRank(b) || a.localeCompare(b),
   );
-  if (!workloads.includes(state.benchWorkload)) state.benchWorkload = workloads.includes("safrole") ? "safrole" : workloads[0] ?? null;
+  const options = workloads.length > 1 ? [SCORE, ...workloads] : workloads;
+  if (!options.includes(state.benchWorkload)) state.benchWorkload = options[0] ?? null;
   const select = $("bench-workload");
-  select.innerHTML = workloads.map((w) => `<option value="${escapeHtml(w)}">${escapeHtml(w)}</option>`).join("");
+  select.innerHTML = options
+    .map((w) => `<option value="${escapeHtml(w)}">${escapeHtml(w === SCORE ? "weighted score (all workloads)" : w)}</option>`)
+    .join("");
   select.value = state.benchWorkload ?? "";
+}
+
+function geomean(values) {
+  return Math.exp(values.reduce((sum, v) => sum + Math.log(v), 0) / values.length);
+}
+
+function times(value) {
+  return value >= 10 ? value.toFixed(0) : value.toFixed(1);
+}
+
+/** The benchmark reports of the selected GP version and its workloads, in the usual order. */
+function benchVersion() {
+  const records = state.data.benchmarks.filter((r) => r.gp === state.benchGp && r.stats.import_p50 != null);
+  const workloads = [...new Set(records.map((r) => r.workload))].sort(
+    (a, b) => workloadRank(a) - workloadRank(b) || a.localeCompare(b),
+  );
+  return { records, workloads };
+}
+
+/**
+ * Per team, the weighted score of each workload (35% p50, 25% p90, 20% mean, 10% p99, 10% standard
+ * deviation) and their geometric mean. Only teams with a report for every workload are ranked.
+ */
+function scoreRows() {
+  const { records, workloads } = benchVersion();
+  const byTeam = new Map();
+  for (const r of records) {
+    if (!byTeam.has(r.team)) byTeam.set(r.team, []);
+    byTeam.get(r.team).push(r);
+  }
+  const rows = [];
+  const partial = [];
+  for (const [team, reports] of byTeam) {
+    const weighted = reports.map((r) =>
+      SCORE_WEIGHTS.every(([key]) => r.stats[key] != null)
+        ? SCORE_WEIGHTS.reduce((sum, [key, w]) => sum + w * r.stats[key], 0)
+        : null,
+    );
+    if (reports.length < workloads.length || weighted.some((w) => w == null || w <= 0)) {
+      partial.push(team);
+      continue;
+    }
+    const mean = (key) => geomean(reports.map((r) => r.stats[key]));
+    rows.push({
+      team,
+      app_version: reports[0].app_version,
+      score: geomean(weighted),
+      import_p50: mean("import_p50"),
+      import_p90: mean("import_p90"),
+      import_p99: mean("import_p99"),
+      imported: reports.reduce((sum, r) => sum + (r.stats.imported ?? 0), 0),
+      steps: reports.reduce((sum, r) => sum + (r.stats.steps ?? 0), 0),
+    });
+  }
+  rows.sort((a, b) => a.score - b.score || a.team.localeCompare(b.team));
+  rows.forEach((r, i) => {
+    r.rank = i + 1;
+    r.relative = r.score / rows[0].score;
+  });
+  return { rows, partial: partial.sort(), workloads };
+}
+
+function heatClass(ratio) {
+  return `heat-${HEAT_BINS.findIndex((b) => ratio <= b.max) + 1}`;
+}
+
+function selectWorkload(workload) {
+  state.benchWorkload = workload;
+  $("bench-workload").value = workload;
+  renderBenchmarks();
+}
+
+function renderScoreChart(el) {
+  const { rows, partial, workloads } = scoreRows();
+  $("bench-caption").textContent = "Weighted score: import time per block over all workloads (ms)";
+  $("bench-legend").innerHTML =
+    `<span>Per workload 35% p50 + 25% p90 + 20% mean + 10% p99 + 10% standard deviation, then the geometric mean over the ${workloads.length} workloads. Lower is better.</span>` +
+    (partial.length ? `<span>Not ranked, no report for every workload: ${escapeHtml(partial.join(", "))}.</span>` : "");
+  if (!rows.length) {
+    render(el, emptyNote("No team has a report for every workload."));
+    $("bench-table").replaceChildren();
+    return;
+  }
+  const label = (r) => `${ms(r.score)} · ${r.rank === 1 ? "fastest" : `${times(r.relative)}× the fastest`}`;
+  const title = (r) =>
+    `${r.rank}. ${r.team}${r.app_version ? ` ${r.app_version}` : ""}\nscore ${ms(r.score)}${r.rank === 1 ? "" : ` (${times(r.relative)}× the fastest)`}\np50 ${ms(r.import_p50)} · p90 ${ms(r.import_p90)} · p99 ${ms(r.import_p99)} (geometric means)\n${r.imported} of ${r.steps} blocks imported`;
+  const low = rows[0].score / 1.6;
+  const high = rows.at(-1).score;
+  const chart = Plot.plot({
+    width: width(el),
+    height: rows.length * 26 + 50,
+    marginLeft: 130,
+    marginRight: 170,
+    style: plotStyle(),
+    x: { type: "log", domain: [low, high], grid: true, tickFormat: (d) => `${+d.toPrecision(2)}`, label: "weighted score (ms) →", labelAnchor: "right" },
+    y: { domain: rows.map((r) => r.team), label: null, tickSize: 0 },
+    marks: [
+      Plot.barX(rows, { y: "team", x1: () => low, x2: "score", fill: css("--series-1"), insetTop: 4, insetBottom: 4, title, tip: true }),
+      Plot.text(rows, { y: "team", x: "score", text: label, dx: 6, textAnchor: "start", fill: css("--text-secondary") }),
+    ],
+  });
+  render(el, chart);
+  $("bench-table").innerHTML = `<table class="data-table"><thead><tr><th class="num">#</th><th>Team</th><th>Version</th><th class="num">Score</th><th class="num">× fastest</th><th class="num">p50</th><th class="num">p90</th><th class="num">p99</th><th class="num">Imported</th></tr></thead><tbody>${rows
+    .map(
+      (r) =>
+        `<tr><td class="num">${r.rank}</td><td>${escapeHtml(r.team)}</td><td class="muted">${escapeHtml(r.app_version ?? "")}</td><td class="num">${ms(r.score)}</td><td class="num">${r.relative.toFixed(2)}</td><td class="num">${ms(r.import_p50)}</td><td class="num">${ms(r.import_p90)}</td><td class="num">${ms(r.import_p99)}</td><td class="num">${r.imported}/${r.steps}</td></tr>`,
+    )
+    .join("")}</tbody></table>`;
+}
+
+function renderBenchHeat() {
+  const el = $("bench-heat");
+  const { records, workloads } = benchVersion();
+  $("bench-heat-legend").innerHTML = HEAT_BINS.map(
+    (b) => `<span class="key"><span class="swatch ${heatClass(b.max)}"></span>${b.label}</span>`,
+  ).join("");
+  if (!records.length) {
+    render(el, emptyNote("No benchmark reports."));
+    return;
+  }
+  const cell = new Map(records.map((r) => [`${r.team}|${r.workload}`, r]));
+  const fastest = new Map(workloads.map((w) => [w, Math.min(...records.filter((r) => r.workload === w).map((r) => r.stats.import_p50))]));
+  const { rows, partial } = scoreRows();
+  const score = new Map(rows.map((r) => [r.team, r]));
+  const teams = [...rows.map((r) => r.team), ...partial];
+  const head = workloads
+    .map((w) => `<th class="workload${w === state.benchWorkload ? " selected" : ""}" data-workload="${escapeHtml(w)}" title="${escapeHtml(WORKLOADS[w] ?? "")}">${escapeHtml(w)}</th>`)
+    .join("");
+  const body = teams
+    .map((team) => {
+      const cells = workloads
+        .map((w) => {
+          const r = cell.get(`${team}|${w}`);
+          if (!r) return `<td class="empty">–</td>`;
+          const ratio = r.stats.import_p50 / fastest.get(w);
+          const tip = `${team}, ${w}: median ${ms(r.stats.import_p50)}, ${ratio <= 1 ? "the fastest" : `${times(ratio)}× the fastest`}`;
+          return `<td class="${heatClass(ratio)}" title="${escapeHtml(tip)}">${r.stats.import_p50.toFixed(2)}</td>`;
+        })
+        .join("");
+      const s = score.get(team);
+      const scoreCell = s ? `<td class="score${state.benchWorkload === SCORE ? " selected" : ""}">${s.score.toFixed(2)}</td>` : `<td class="empty">–</td>`;
+      return `<tr><td class="team">${s ? `${s.rank}. ` : ""}${escapeHtml(team)}</td>${cells}${scoreCell}</tr>`;
+    })
+    .join("");
+  el.innerHTML = `<table class="heat-table"><thead><tr><th class="team">Team</th>${head}<th class="workload${state.benchWorkload === SCORE ? " selected" : ""}" data-workload="${escapeHtml(SCORE)}">score</th></tr></thead><tbody>${body}</tbody></table>`;
+  for (const th of el.querySelectorAll("th[data-workload]")) th.onclick = () => selectWorkload(th.dataset.workload);
 }
 
 function renderBenchEnv() {
@@ -635,10 +800,22 @@ function renderBenchEnv() {
     `<a href="${escapeHtml(href)}">${facts ? "Full record" : "Record of the benchmark host"}</a>.`;
 }
 
+const POINT_LEGEND = `
+  <span class="key"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" class="key-dot"/></svg>median (p50)</span>
+  <span class="key"><svg width="22" height="14" aria-hidden="true"><line x1="1" x2="21" y1="7" y2="7" class="key-range"/></svg>median to p99</span>
+  <span class="key"><svg width="10" height="14" aria-hidden="true"><line x1="5" x2="5" y1="1" y2="13" class="key-max"/></svg>max</span>`;
+
 function renderBenchmarks() {
   const el = $("bench-chart");
   $("bench-workload-help").textContent = WORKLOADS[state.benchWorkload] ?? "";
   renderBenchEnv();
+  renderBenchHeat();
+  if (state.benchWorkload === SCORE) {
+    renderScoreChart(el);
+    return;
+  }
+  $("bench-caption").textContent = "Import time per block (ms)";
+  $("bench-legend").innerHTML = POINT_LEGEND;
   const rows = state.data.benchmarks
     .filter((r) => r.gp === state.benchGp && r.workload === state.benchWorkload && r.stats.import_p50 != null)
     .map((r) => ({ ...r, ...r.stats }))

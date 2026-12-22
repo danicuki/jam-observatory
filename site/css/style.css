@@ -257,3 +257,20 @@ input[type="search"] { min-width: 220px; }
 .spark .spark-base { fill: var(--grid); }
 
 .page-footer { padding: 24px 24px 48px; color: var(--text-secondary); font-size: 13px; border-top: 1px solid var(--border); }
+
+/* Performance heatmap: teams by workload */
+.heat-scroll { overflow-x: auto; }
+.heat-table { border-collapse: separate; border-spacing: 2px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.heat-table th { font-weight: 500; color: var(--text-secondary); padding: 4px 8px; white-space: nowrap; text-align: right; }
+.heat-table th.team, .heat-table td.team { text-align: left; }
+.heat-table th.workload { cursor: pointer; }
+.heat-table th.workload:hover { color: var(--text-primary); }
+.heat-table th.selected { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
+.heat-table td { padding: 4px 8px; text-align: right; white-space: nowrap; border-radius: 3px; }
+.heat-table td.team { color: var(--text-primary); }
+.heat-table td.score { font-weight: 600; }
+.heat-table td.empty { color: var(--text-secondary); }
+.heat-1 { background: color-mix(in srgb, var(--good) 48%, transparent); }
+.heat-2 { background: color-mix(in srgb, var(--good) 22%, transparent); }
+.heat-3 { background: color-mix(in srgb, #e8a317 30%, transparent); }
+.heat-4 { background: color-mix(in srgb, var(--critical) 32%, transparent); }
